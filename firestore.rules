@@ -1,0 +1,106 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isProjectMember(projectId) {
+      return isAuthenticated()
+        && exists(/databases/$(database)/documents/projects/$(projectId))
+        && (
+          get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid
+          || request.auth.uid in get(/databases/$(database)/documents/projects/$(projectId)).data.memberIds
+        );
+    }
+
+    // Registered user profiles: users/{uid}
+    match /users/{userId} {
+      // Authenticated users can read registered profiles for team/assignment views
+      allow read: if isAuthenticated();
+
+      // Only the account owner can create their own profile (no password fields)
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasAll(['uid', 'fullName', 'email', 'createdAt', 'updatedAt'])
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.email is string
+        && !('password' in request.resource.data);
+
+      // Only the account owner can update their profile; uid and createdAt are immutable
+      allow update: if isOwner(userId)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && !('password' in request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // Projects: projects/{projectId}
+    match /projects/{projectId} {
+      allow read: if isAuthenticated()
+        && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberIds);
+
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.auth.uid in request.resource.data.memberIds
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2;
+
+      allow update: if isAuthenticated()
+        && (resource.data.ownerId == request.auth.uid || request.auth.uid in resource.data.memberIds)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && resource.data.ownerId in request.resource.data.memberIds;
+
+      allow delete: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+    }
+
+    // Tasks: tasks/{taskId}
+    match /tasks/{taskId} {
+      allow read: if isAuthenticated()
+        && (resource.data.ownerId == request.auth.uid || isProjectMember(resource.data.projectId));
+
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isProjectMember(request.resource.data.projectId)
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 2;
+
+      allow update: if isAuthenticated()
+        && isProjectMember(resource.data.projectId)
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.projectId == resource.data.projectId;
+
+      allow delete: if isAuthenticated()
+        && (resource.data.ownerId == request.auth.uid || isProjectMember(resource.data.projectId));
+    }
+
+    // Activities: activities/{activityId}
+    match /activities/{activityId} {
+      allow read: if isAuthenticated()
+        && (
+          resource.data.userId == request.auth.uid
+          || (resource.data.memberIds is list && request.auth.uid in resource.data.memberIds)
+        );
+
+      allow create: if isAuthenticated()
+        && request.resource.data.userId == request.auth.uid;
+
+      allow update, delete: if false;
+    }
+
+    // Default deny for everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
