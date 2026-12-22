@@ -11,10 +11,23 @@ import userRoutes from './routes/userRoutes';
 export function createApp() {
   const app = express();
 
+  const allowedOrigins = new Set(env.corsOrigins);
+  if (process.env.VERCEL_URL) {
+    allowedOrigins.add(`https://${process.env.VERCEL_URL}`);
+  }
+  if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+    allowedOrigins.add(`https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`);
+  }
+
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || env.corsOrigins.includes(origin)) {
+        if (
+          !origin ||
+          allowedOrigins.has('*') ||
+          allowedOrigins.has(origin) ||
+          (process.env.VERCEL === '1' && origin.endsWith('.vercel.app'))
+        ) {
           callback(null, true);
           return;
         }

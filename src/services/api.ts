@@ -5,12 +5,6 @@ const API_BASE_URL = (
   rawApiBase || (import.meta.env.DEV ? 'http://localhost:5000' : '')
 ).replace(/\/+$/, '');
 
-if (!API_BASE_URL && !import.meta.env.DEV) {
-  console.warn(
-    '[TaskFlow] VITE_API_BASE_URL is not set for production. Set it to your Render backend URL in Vercel.',
-  );
-}
-
 export class ApiError extends Error {
   public readonly status: number;
   public readonly code: string;
